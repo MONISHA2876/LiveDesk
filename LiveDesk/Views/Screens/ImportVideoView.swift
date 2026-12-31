@@ -8,6 +8,7 @@ struct ImportVideoView: View {
     @State private var isImporterPresented = false
     @State private var isTargeted = false
     @State private var errorMessage: String?
+    @State private var loopObserver: NSObjectProtocol?
     
     private let supportedTypes: [UTType] = [.mpeg4Movie, .quickTimeMovie]
     
@@ -61,7 +62,7 @@ struct ImportVideoView: View {
             isPresented: $isImporterPresented,
             allowedContentTypes: supportedTypes,
             allowsMultipleSelection: false
-        ) { result in
+        ){ result in
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
@@ -69,6 +70,10 @@ struct ImportVideoView: View {
             case .failure(let error):
                 errorMessage = "Could not import file: \(error.localizedDescription)"
             }
+        
+        }
+        .onDisappear {
+            cleanupPlayer()
         }
     }
     
@@ -199,26 +204,33 @@ struct ImportVideoView: View {
     }
     
     private func loadVideo(from url: URL) {
-            errorMessage = nil
-            player?.pause()
-            
-            // Save a copy into ~/Library/Application Support/LiveDesk/Wallpapers/
-            let finalURL = VideoLibraryManager.shared.saveVideo(from: url) ?? url
-            selectedVideoURL = finalURL
-            
-            let newPlayer = AVPlayer(url: finalURL)
-            player = newPlayer
+        errorMessage = nil
+        cleanupPlayer()
+        
+        let finalURL = VideoLibraryManager.shared.saveVideo(from: url) ?? url
+        selectedVideoURL = finalURL
+        
+        let newPlayer = AVPlayer(url: finalURL)
+        player = newPlayer
+        newPlayer.play()
+        
+        loopObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: newPlayer.currentItem,
+            queue: .main
+        ) { _ in
+            newPlayer.seek(to: .zero)
             newPlayer.play()
-            
-            NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: newPlayer.currentItem,
-                queue: .main
-            ) { _ in
-                newPlayer.seek(to: .zero)
-                newPlayer.play()
-            }
         }
+    }
+
+    private func cleanupPlayer() {
+        player?.pause()
+        if let observer = loopObserver {
+            NotificationCenter.default.removeObserver(observer)
+            loopObserver = nil
+        }
+    }
 }
 
 #Preview {
