@@ -9,6 +9,7 @@ final class WallpaperWindowManager: ObservableObject {
     @Published var activeWallpaperURL: URL?
     @Published var isPlaying: Bool = false
     @Published var isMuted: Bool = true
+    @Published var isRelaxMode: Bool = false
     
     private var wallpaperWindows: [NSWindow] = []
     private var queuePlayer: AVQueuePlayer?
@@ -22,6 +23,44 @@ final class WallpaperWindowManager: ObservableObject {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+    }
+    
+    
+
+    func setRelaxMode(_ enabled: Bool, fallbackImage: NSImage? = nil) {
+        isRelaxMode = enabled
+        
+        if enabled {
+            // Video pause karo aur static image (ya video ka first frame) dikhao
+            queuePlayer?.pause()
+            isPlaying = false
+            
+            if let image = fallbackImage {
+                showStaticImageOnWindows(image)
+            } else {
+                // Agar koi custom photo nahi di, to windows hide kar do taaki Mac ka default static wallpaper dikhe
+                for window in wallpaperWindows {
+                    window.orderOut(nil)
+                }
+            }
+        } else {
+            // Wapas live video resume karo
+            if let url = activeWallpaperURL {
+                setWallpaper(url: url)
+            }
+        }
+    }
+
+    private func showStaticImageOnWindows(_ image: NSImage) {
+        for window in wallpaperWindows {
+            let imageView = NSImageView(frame: NSRect(origin: .zero, size: window.frame.size))
+            imageView.image = image
+            imageView.imageScaling = .scaleProportionallyUpOrDown
+            imageView.autoresizingMask = [.width, .height]
+            
+            window.contentView = imageView
+            window.orderBack(nil)
+        }
     }
     
     /// Sets the given video URL as the live desktop background across all connected screens
