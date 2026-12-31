@@ -3,12 +3,10 @@ import UniformTypeIdentifiers
 import AVKit
 
 struct ImportVideoView: View {
-    @State private var selectedVideoURL: URL?
-    @State private var player: AVPlayer?
+    @ObservedObject private var previewManager = PreviewPlayerManager.shared
     @State private var isImporterPresented = false
     @State private var isTargeted = false
     @State private var errorMessage: String?
-    @State private var loopObserver: NSObjectProtocol?
     
     private let supportedTypes: [UTType] = [.mpeg4Movie, .quickTimeMovie]
     
@@ -26,7 +24,7 @@ struct ImportVideoView: View {
             }
             
             // Main Drop Zone / Video Preview Area
-            if let player = player, let url = selectedVideoURL {
+            if let player = previewManager.player, let url = previewManager.currentURL {
                 videoPreviewSection(player: player, url: url)
             } else {
                 dropZoneSection
@@ -47,7 +45,7 @@ struct ImportVideoView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             
-            // Quick Info Cards (matches Figma side panel concept)
+            // Quick Info Cards
             HStack(spacing: 16) {
                 infoCard(icon: "film", title: "Formats", value: "MP4, MOV")
                 infoCard(icon: "display", title: "Recommended", value: "1080p or 4K")
@@ -62,7 +60,7 @@ struct ImportVideoView: View {
             isPresented: $isImporterPresented,
             allowedContentTypes: supportedTypes,
             allowsMultipleSelection: false
-        ){ result in
+        ) { result in
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
@@ -70,10 +68,9 @@ struct ImportVideoView: View {
             case .failure(let error):
                 errorMessage = "Could not import file: \(error.localizedDescription)"
             }
-        
         }
         .onDisappear {
-            cleanupPlayer()
+            previewManager.stop()
         }
     }
     
@@ -150,8 +147,8 @@ struct ImportVideoView: View {
                 .buttonStyle(.bordered)
                 
                 Button(action: {
-                    // Next piece: wire this to WallpaperWindowManager!
-                    print("Set as wallpaper clicked for: \(url.path)")
+                    previewManager.stop()
+                    WallpaperWindowManager.shared.setWallpaper(url: url)
                 }) {
                     Label("Set as Wallpaper", systemImage: "sparkles")
                 }
@@ -205,31 +202,8 @@ struct ImportVideoView: View {
     
     private func loadVideo(from url: URL) {
         errorMessage = nil
-        cleanupPlayer()
-        
         let finalURL = VideoLibraryManager.shared.saveVideo(from: url) ?? url
-        selectedVideoURL = finalURL
-        
-        let newPlayer = AVPlayer(url: finalURL)
-        player = newPlayer
-        newPlayer.play()
-        
-        loopObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: newPlayer.currentItem,
-            queue: .main
-        ) { _ in
-            newPlayer.seek(to: .zero)
-            newPlayer.play()
-        }
-    }
-
-    private func cleanupPlayer() {
-        player?.pause()
-        if let observer = loopObserver {
-            NotificationCenter.default.removeObserver(observer)
-            loopObserver = nil
-        }
+        previewManager.loadAndPlay(url: finalURL)
     }
 }
 

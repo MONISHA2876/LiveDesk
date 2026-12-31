@@ -53,6 +53,10 @@ struct LibraryView: View {
                     LazyVGrid(columns: columns, spacing: 20) {
                         ForEach(library.items) { item in
                             WallpaperCardView(item: item) {
+                                // Stop the wallpaper first if the user deletes the currently active video
+                                if WallpaperWindowManager.shared.activeWallpaperURL == item.url {
+                                    WallpaperWindowManager.shared.stopWallpaper()
+                                }
                                 library.deleteVideo(item)
                             }
                         }
@@ -73,7 +77,12 @@ struct WallpaperCardView: View {
     let item: WallpaperItem
     let onDelete: () -> Void
     
+    @ObservedObject private var wallpaperManager = WallpaperWindowManager.shared
     @State private var thumbnail: NSImage?
+    
+    private var isActive: Bool {
+        wallpaperManager.activeWallpaperURL == item.url
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -111,6 +120,21 @@ struct WallpaperCardView: View {
                 
                 Spacer()
                 
+                Button(action: {
+                    if isActive {
+                        wallpaperManager.stopWallpaper()
+                    } else {
+                        wallpaperManager.setWallpaper(url: item.url)
+                    }
+                }) {
+                    Text(isActive ? "Stop" : "Set")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(isActive ? .red : .blue)
+                .controlSize(.small)
+                
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                         .foregroundStyle(.red.opacity(0.85))
@@ -122,24 +146,19 @@ struct WallpaperCardView: View {
         .padding(12)
         .background(Color(red: 0.09, green: 0.11, blue: 0.17))
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .onAppear {
-            generateThumbnail()
+        .task(id: item.url) {
+            await generateThumbnail()
         }
     }
     
-    private func generateThumbnail() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let asset = AVAsset(url: item.url)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            let time = CMTime(seconds: 1.0, preferredTimescale: 600)
-            
-            if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
-                let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-                DispatchQueue.main.async {
-                    self.thumbnail = image
-                }
-            }
+    private func generateThumbnail() async {
+        let asset = AVURLAsset(url: item.url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        let time = CMTime(seconds: 1.0, preferredTimescale: 600)
+        
+        if let cgImage = try? await generator.image(at: time).image {
+            thumbnail = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         }
     }
 }
