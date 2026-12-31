@@ -30,6 +30,11 @@ struct ContentView: View {
             }
             .background(Color(red: 0.08, green: 0.09, blue: 0.14))
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 250)
+            .onChange(of: selectedTab) { _, newTab in
+                if newTab != .importVideo {
+                    PreviewPlayerManager.shared.stop()
+                }
+            }
         } detail: {
             ZStack {
                 Color(red: 0.06, green: 0.07, blue: 0.12)

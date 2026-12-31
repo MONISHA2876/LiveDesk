@@ -135,6 +135,23 @@ struct WallpaperCardView: View {
                 .tint(isActive ? .red : .blue)
                 .controlSize(.small)
                 
+                Button(action: {
+                    LockScreenManager.shared.applyToLockScreen(videoURL: item.url) { result in
+                        switch result {
+                        case .success(let message):
+                            print(message)
+                        case .failure(let error):
+                            print("Lock Screen error: \(error.localizedDescription)")
+                        }
+                    }
+                }) {
+                    Image(systemName: "lock.fill")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Set as Lock Screen Video")
+                
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                         .foregroundStyle(.red.opacity(0.85))

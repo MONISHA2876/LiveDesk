@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import AVFoundation
 
 struct WallpaperItem: Identifiable, Hashable {
     let id = UUID()
@@ -66,6 +67,63 @@ final class VideoLibraryManager: ObservableObject {
             return nil
         }
     }
+    
+    /// Converts any video (.mp4 / .mov) into a clean .mov inside LiveDesk/Wallpapers/
+        func saveAsMOV(from sourceURL: URL, completion: @escaping (URL?) -> Void) {
+            createFolderIfNeeded()
+            
+            let accessing = sourceURL.startAccessingSecurityScopedResource()
+            let baseName = sourceURL.deletingPathExtension().lastPathComponent
+            var destinationURL = storageFolderURL.appendingPathComponent("\(baseName).mov")
+            
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                let timestamp = Int(Date().timeIntervalSince1970)
+                destinationURL = storageFolderURL.appendingPathComponent("\(baseName)_\(timestamp).mov")
+            }
+            
+            // Agar file pehle se .mov hai, to seedha copy kar lo (fast!)
+            if sourceURL.pathExtension.lowercased() == "mov" {
+                defer {
+                    if accessing { sourceURL.stopAccessingSecurityScopedResource() }
+                }
+                do {
+                    try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+                    DispatchQueue.main.async {
+                        self.loadWallpapers()
+                        completion(destinationURL)
+                    }
+                } catch {
+                    print("Failed to copy .mov: \(error.localizedDescription)")
+                    DispatchQueue.main.async { completion(nil) }
+                }
+                return
+            }
+            
+            // .mp4 ko .mov mein convert karo using AVAssetExportSession
+            let asset = AVURLAsset(url: sourceURL)
+            guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+                if accessing { sourceURL.stopAccessingSecurityScopedResource() }
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            
+            exportSession.outputURL = destinationURL
+            exportSession.outputFileType = .mov
+            
+            exportSession.exportAsynchronously {
+                if accessing { sourceURL.stopAccessingSecurityScopedResource() }
+                
+                DispatchQueue.main.async {
+                    if exportSession.status == .completed {
+                        self.loadWallpapers()
+                        completion(destinationURL)
+                    } else {
+                        print("MOV conversion failed: \(exportSession.error?.localizedDescription ?? "Unknown error")")
+                        completion(nil)
+                    }
+                }
+            }
+        }
     
     /// Scans the storage folder and updates the published Library items
     func loadWallpapers() {

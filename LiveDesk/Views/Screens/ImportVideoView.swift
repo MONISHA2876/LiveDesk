@@ -201,10 +201,16 @@ struct ImportVideoView: View {
     }
     
     private func loadVideo(from url: URL) {
-        errorMessage = nil
-        let finalURL = VideoLibraryManager.shared.saveVideo(from: url) ?? url
-        previewManager.loadAndPlay(url: finalURL)
-    }
+            errorMessage = nil
+            
+            VideoLibraryManager.shared.saveAsMOV(from: url) { savedURL in
+                guard let finalURL = savedURL else {
+                    errorMessage = "Could not convert video to .mov format."
+                    return
+                }
+                previewManager.loadAndPlay(url: finalURL)
+            }
+        }
 }
 
 #Preview {
