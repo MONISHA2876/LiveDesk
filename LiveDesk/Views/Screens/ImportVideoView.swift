@@ -8,6 +8,10 @@ struct ImportVideoView: View {
     @State private var isTargeted = false
     @State private var errorMessage: String?
     
+    // Loading state & live progress message
+    @State private var isProcessing = false
+    @State private var statusMessage = ""
+    
     private let supportedTypes: [UTType] = [.mpeg4Movie, .quickTimeMovie]
     
     var body: some View {
@@ -18,19 +22,21 @@ struct ImportVideoView: View {
                     .font(.largeTitle)
                     .fontWeight(.bold)
                     .foregroundStyle(.white)
-                Text("Drag and drop an MP4 or MOV file, or browse from your Mac.")
+                Text("Drag and drop an MP4 or MOV file to convert and sync it as your native macOS wallpaper & Lock Screen.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             
-            // Main Drop Zone / Video Preview Area
-            if let player = previewManager.player, let url = previewManager.currentURL {
+            // Main Area: Loading -> Preview -> Drop Zone
+            if isProcessing {
+                loadingSection
+            } else if let player = previewManager.player, let url = previewManager.currentURL {
                 videoPreviewSection(player: player, url: url)
             } else {
                 dropZoneSection
             }
             
-            // Error banner if user drops an unsupported file
+            // Error banner
             if let errorMessage = errorMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -47,9 +53,9 @@ struct ImportVideoView: View {
             
             // Quick Info Cards
             HStack(spacing: 16) {
-                infoCard(icon: "film", title: "Formats", value: "MP4, MOV")
-                infoCard(icon: "display", title: "Recommended", value: "1080p or 4K")
-                infoCard(icon: "arrow.triangle.2.circlepath", title: "Playback", value: "Seamless Loop")
+                infoCard(icon: "film", title: "Output Format", value: "HEVC .MOV")
+                infoCard(icon: "lock.fill", title: "Lock Screen", value: "Native Aerial")
+                infoCard(icon: "bolt.slash", title: "Background App", value: "Not Required")
             }
             
             Spacer()
@@ -72,6 +78,37 @@ struct ImportVideoView: View {
         .onDisappear {
             previewManager.stop()
         }
+    }
+    
+    // MARK: - Loading Animation View
+    private var loadingSection: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(red: 0.09, green: 0.11, blue: 0.17))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(Color.blue.opacity(0.4), lineWidth: 1.5)
+                )
+            
+            VStack(spacing: 16) {
+                ProgressView()
+                    .controlSize(.large)
+                    .scaleEffect(1.2)
+                    .tint(.blue)
+                
+                Text(statusMessage.isEmpty ? "Preparing video..." : statusMessage)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .animation(.easeInOut(duration: 0.2), value: statusMessage)
+                
+                Text("Please keep this window open — converting & matching macOS Aerial format.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(24)
+        }
+        .frame(height: 290)
     }
     
     // MARK: - Drop Zone
@@ -134,7 +171,7 @@ struct ImportVideoView: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text("Ready to set as live wallpaper")
+                    Text("Installed natively for Lock Screen & ready for Desktop")
                         .font(.caption)
                         .foregroundStyle(.green)
                 }
@@ -150,7 +187,7 @@ struct ImportVideoView: View {
                     previewManager.stop()
                     WallpaperWindowManager.shared.setWallpaper(url: url)
                 }) {
-                    Label("Set as Wallpaper", systemImage: "sparkles")
+                    Label("Set on Desktop", systemImage: "sparkles")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.blue)
@@ -201,16 +238,39 @@ struct ImportVideoView: View {
     }
     
     private func loadVideo(from url: URL) {
-            errorMessage = nil
-            
-            VideoLibraryManager.shared.saveAsMOV(from: url) { savedURL in
-                guard let finalURL = savedURL else {
-                    errorMessage = "Could not convert video to .mov format."
-                    return
-                }
-                previewManager.loadAndPlay(url: finalURL)
+        errorMessage = nil
+        previewManager.stop()
+        isProcessing = true
+        statusMessage = "Loading video into LiveDesk library..."
+        
+        // Step 1: Save to LiveDesk library first
+        VideoLibraryManager.shared.saveAsMOV(from: url) { savedURL in
+            guard let finalURL = savedURL else {
+                isProcessing = false
+                errorMessage = "Failed to load video into library."
+                return
             }
+            
+            // Step 2: Convert to Apple Aerial spec, pad byte size, and swap onto Lock Screen
+            LockScreenManager.shared.prepareAndApplyAsLockScreen(
+                sourceURL: finalURL,
+                onStatus: { message in
+                    statusMessage = message
+                },
+                completion: { result in
+                    isProcessing = false
+                    switch result {
+                    case .success(let readyURL):
+                        previewManager.loadAndPlay(url: readyURL)
+                    case .failure(let error):
+                        errorMessage = error.localizedDescription
+                        // Still show preview so user can use it on desktop
+                        previewManager.loadAndPlay(url: finalURL)
+                    }
+                }
+            )
         }
+    }
 }
 
 #Preview {

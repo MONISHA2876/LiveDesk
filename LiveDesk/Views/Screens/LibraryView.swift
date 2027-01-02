@@ -136,14 +136,20 @@ struct WallpaperCardView: View {
                 .controlSize(.small)
                 
                 Button(action: {
-                    LockScreenManager.shared.applyToLockScreen(videoURL: item.url) { result in
-                        switch result {
-                        case .success(let message):
-                            print(message)
-                        case .failure(let error):
-                            print("Lock Screen error: \(error.localizedDescription)")
+                    LockScreenManager.shared.prepareAndApplyAsLockScreen(
+                        sourceURL: item.url,
+                        onStatus: { status in
+                            print(status)
+                        },
+                        completion: { result in
+                            switch result {
+                            case .success:
+                                print("Lock Screen updated! Press Ctrl + Cmd + Q to preview.")
+                            case .failure(let error):
+                                print("Lock Screen error: \(error.localizedDescription)")
+                            }
                         }
-                    }
+                    )
                 }) {
                     Image(systemName: "lock.fill")
                         .font(.caption)
